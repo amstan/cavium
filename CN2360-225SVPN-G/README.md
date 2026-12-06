@@ -9,21 +9,113 @@ Octeon III Processor (GC-CN7322), 8GB soldered ram, 2x sata ports, 25Gbit SFP28 
 (backwards compatible with 10G SFP+ or lower), no external power, firmware boot medium.
 
 # My particular card's details
-```
+```bash
 CN2360-225SVPN-G
 SN: 4.0G1748-GBC001662
 Rev 0.4
 ```
 
-# Status
+# Firmware
 
-**TODO: Expand**
+Each of these firmwares are compatible with the stock host liquidio driver.
 
-* ✅ Stock app (`lio_23xx_nic.bin`) works well, ⚠️ but it's stuck at 25GB only, you have to change 2 u-boot settings for 10G.
-* ✅⚠️ `lio_23xx_vsw.bin`, ancient 3.10 kernel + openvswitch demo that's fully hw accelerated
-* ✅ fresh openwrt port + 7.4 linux kernel (containing reverse engineered drivers from above)
+## Stock app (`lio_23xx_nic.bin`)
 
-All bootable with mainline (or near mainline) host kernel liquidio drivers.
+This firmware image comes directly from the [linux-firmware-liquidio](https://archlinux.org/packages/core/any/linux-firmware-liquidio/)
+package found in many linux distros.
+
+This is an app (read: linux-less), using the executive library, that runs
+bare-metal on the card and just makes the card be a simple NIC toward the
+host (so no fancy switching magic).
+
+This seems to work ✅ pretty out of the box. If you just want a 10G/25G NIC
+you can stop at these paragraphs.
+
+Depending on the card's uboot settings (which can be changed) the card might
+be stuck on the 25G mode ⚠️ (for some reason the card doesn't autodetect and it
+also doesn't offer writable knobs in the host's ethtool). You can check if
+this is the case once the module successfully binds to the card (and you see
+the f[01] interfaces show up, if `ethtool *f0` shows 25000baseCR and no 10000
+(despite having only an SFP+ module plugged in).
+
+If you want to switch to 10000, you have 2 options. You can temporarily [boot the card manually](#manually-booting-the-simple-executive-app)
+or you can edit the uboot env file (it does require writing stuff to the card,
+but a partition that won't brick manual boot attempts, so it can easily be
+fixed/changed).
+
+## VSwitch firmware (`lio_23xx_vsw.bin`)
+
+If one looks in the [history of linux-firmware/liquidio](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/log/liquidio?h=main),
+yet another firmware type can be found for this (23xx) card.
+
+It's quite a **gold mine** of functionality:
+
+* ✅ Boots a 3.10⚠️ linux OS on the card
+* Contains an era appropriate openvswitch deployment with a default policy
+* Has full hw acceleration (unlike what an upstream kernel can do) for cage<->host traffic
+* A few kernel modules for this purpose + a userspace linux binary that configures the hw for above to work
+* Has a card side mgmnt interface that the host can route to (with some special host magic)
+
+I believe this image covers a lot of the full intended functionality for this
+card, as described in the ["Enabling OVS Hardware Offload using
+LiquidIO" presentation](http://www.openvswitch.org/support/ovscon2017/panicker.pdf) ([youtube](https://www.youtube.com/watch?v=qjXBRCFhbqU)).
+This [github project](https://github.com/chaudron/ovs_perf) also goes into
+detail on how to use this vsw firmware.
+
+### Drama
+
+But a few years back, [this image was removed](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/commit/liquidio?h=main&id=c6008409440f18da7109e20a3f8db0c6c0a0586b). The [cited reason](https://www.marvell.com/content/dam/marvell/en/public-collateral/server-processors/marvell-security-advisory-liquid-io2.pdf)(March 2023)
+was a security vulnerability due to a **default password (`liquidio` btw)**
+and the fact that the card is "end-of-life" (yet here we are 3+ years later with
+renewed interest).
+
+#### GPL
+
+Due to the cool functionalities in there, I wish we had more complete sources
+for this. Looks like others were pretty angry at this lack of sources, enough
+to remove it from other places:
+
+```
+* Mon Oct 15 2018 Herton R. Krzesinski <herton@redhat.com> - 20181015-89.gitc6b6265d
+  - Remove liquidio/lio_23xx_vsw.bin from linux-firmware until GPL violation is
+    fully resolved (rhbz 1637694)
+```
+
+As far as I can tell, the closed .ko binaries from that image load lots of GPL
+symbols from the kernel, making the binary modules also GPL (IANAL).
+
+Unfortunately the 3 year window of being able to request the sources is over
+(did you know this is a thing?)
+
+Alas, we have to reverse engineer.
+
+### Kernel
+
+Luckily, the [SDK](../README.md#sdk) contains very similar 3.10.87 kernel
+sources that can be substituted into this image, enough to be able to load
+all the binary parts just fine.
+
+I organized these SDK files in git (found in the `linux-3.10/` git submodule),
+on top of the correct upstream git tag with extra patches for modern toolchains
+and extra printks (optional) at the binary blob interface as instrumentation
+for reverse engineering purposes.
+
+### EMMC takeover
+
+⚠️ Warning: This firmware will take over you emmc, so if you previously installed
+something else (eg: openwrt) on there, be prepared for this firmware to
+blow it up indiscriminatelly (via liquidio-init/conf.db).
+
+### OpenWrt
+
+OpenWrt can be made to boot on top of this 3.10 era kernel + binary blobs.
+
+⚠️ But... it's still an ancient 3.10 kernel with all the security vulnerabilities
+and implications that has (ew, 3.10 era btrfs drivers).
+
+## OpenWrt + Upstream kernel port
+
+✅ TODO
 
 # DIP Switches
 
@@ -31,10 +123,10 @@ There's 2 of them, labeled SW-2 and SW-3
 
 ## SW-2
 
-Both seem to work to boot the card.
+Both seem to work to boot the card:
 
-Pos 0: Found bootloaders, booting bootloader 2 of 2 at offset 0x178000.
-Pos 1: Found bootloaders, booting failsafe bootloader 1 of 2 at offset 0x10000.
+* **Pos 0:** `Found bootloaders, booting bootloader 2 of 2 at offset 0x178000.`
+* **Pos 1:** `Found bootloaders, booting failsafe bootloader 1 of 2 at offset 0x10000.`
 
 ## SW-3
 
@@ -43,17 +135,17 @@ No idea what this does, the card seems to behave pretty much the same regardless
 # Temperatures
 
 Chip die: `i2cget -f -y 0 0x4c 0x01`, 90C is pretty normal (but probably bad, die warn 85, T_CRIT 105) with poor cooling. 70C with a little fan. 60C with a lot of fan.
+
 Board temp (at U15): `i2cget -f -y 0 0x4c 0x00`
 
 ## From U-boot
 
-```
+```bash
 gpio set 9
 i2c dev 0
 i2c md 0x4c 0x01 0x01 # die
 i2c md 0x4c 0x00 0x01 # board
 i2c loop 0x4c 0x00 0x02 # board
-
 ```
 
 # Fan
@@ -62,10 +154,14 @@ A simple Noctua 40x40x10 12V noctua fan ziptied to the heatsink (centered on
 the big ASIC) is pretty effective. But the fan power connection has to come
 somewhere (like the motherboard).
 
-# Boot card
+# Booting
 
-## Simple executive app
-```
+## Manually booting the simple executive app
+
+To start you probably want to keep liquidio blacklisted and unloaded,
+since it has a tendency to get mad.
+
+```bash
 cd ~/octboot/cn2360/
 
 % unzstd -k -o lio_23xx_nic.bin /usr/lib/firmware/liquidio/lio_23xx_nic.bin.zst
@@ -82,12 +178,12 @@ e748f82fca6d85bc3e382dbf8b9c094b  lio_23xx_nic.bin
 %# see also /host/bin/{oct-remote-boot-cn70xx,oct-remote-load,oct-remote-bootcmd}
 
 
-% cat env-10g 
+% cat env-10g  # the octeth*_speed=10 is important!
 bootdelay=-1
 pci_console_active=1
 serial_console_active=1
 pci_console_size=1048576
-octeth0_speed=10 # < these are important
+octeth0_speed=10
 octeth1_speed=10
 
 % cat /etc/modprobe.d/liquidio.conf
@@ -106,8 +202,6 @@ sudo modprobe liquidio
 sleep 2
 ip addr
 ```
-
-Note: don't boot with SFP0 populated (the top one)
 
 ## SFP+ caused booting errors
 

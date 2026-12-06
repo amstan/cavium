@@ -1,0 +1,4 @@
+[submodule "linux-3.10"]
+	path = linux-3.10
+	url = https://github.com/amstan/linux.git
+	branch = cavium/3.10
