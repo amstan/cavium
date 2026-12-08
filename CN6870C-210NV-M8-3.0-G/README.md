@@ -48,10 +48,12 @@ I have seen even fancier versions of this card (CN68**8**0C), that have this
 connector populated, and they have 4x SFP ports.
 
 Populating this connector alone is not enough, the power coming in is routed
-through an unpopulated L15 before it gets to the same rail as the PCIe slot.
-I do find it weird that L15 is all that stands from the PCIE connector being
+through an unpopulated L5 before it gets to the same rail as the PCIe slot.
+~~I do find it weird that L5 is all that stands from the PCIE connector being
 able to backfeed into the motherboard's power rail, so this is a little sketchy
-perhaps.
+perhaps.~~ Powering this card through the 2x4 PCIe Auxiliary connector requires
+moving L133 to L5, doing so makes the card not powered by the slot anymore
+(source: CN6880C-410NV, big brother, card pictures).
 
 I have tried to inject power past L15, (in order to run the **card standalone**),
 but the PWR_OK led won't come on until the PCIe slot gives it lower voltages
