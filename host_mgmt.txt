@@ -1,0 +1,25 @@
+# 1. bonding is usually not loaded; macvlan is
+sudo modprobe bonding
+
+# 2. both PFs up (a dark cage honestly reads carrier 0 - that is fine)
+sudo ip link set ens6f0 up
+sudo ip link set ens6f1 up
+
+# 3. one macvlan per PF - default mode (vepa) is what we use
+sudo ip link add lio-mcvlan0 link ens6f0 type macvlan
+sudo ip link add lio-mcvlan1 link ens6f1 type macvlan
+
+# 4. the bond - set the mode BEFORE enslaving; a bond with slaves refuses it
+sudo ip link add lio-bond-mgmt type bond
+echo balance-rr | sudo tee /sys/class/net/lio-bond-mgmt/bonding/mode
+sudo ip link set lio-mcvlan0 master lio-bond-mgmt
+sudo ip link set lio-mcvlan1 master lio-bond-mgmt
+
+# 5. the host's mgmt address - on the BOND, never on a PF
+sudo ip addr add 169.254.1.2/16 dev lio-bond-mgmt
+sudo ip link set lio-bond-mgmt up
+
+# 6. prove it
+ping -c4 169.254.1.1
+ip neigh show 169.254.1.1        # want: dev lio-bond-mgmt lladdr ee:...
+ssh root@169.254.1.1             # dropbear, root, no password

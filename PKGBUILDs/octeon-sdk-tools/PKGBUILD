@@ -1,0 +1,68 @@
+# Maintainer: Alexandru M Stan <alex@hypertriangle.com>
+pkgname=octeon-sdk-tools
+pkgver=5.1.0.20211023.45fe77b
+pkgrel=2
+pkgdesc="Cavium OCTEON host tools over PCIe; SDK u-boot images for card RAM boots"
+arch=('x86_64')
+url="https://github.com/HighW4y2H3ll/OCTEON-im8724-SDK"
+license=('LicenseRef-cavium-type5')
+depends=('glibc' 'gcc-libs' 'ncurses')
+makedepends=('git')
+options=('!debug')
+source=()
+
+# Only the host side of the SDK is needed: the tools and their headers, plus the
+# u-boot images in target/bin. target/include and asm/arch-octeon are symlink farms
+# into executive/, so that has to be checked out too. The tree is 5 GB, hence the
+# lazy sparse clone (makepkg's git source protocol has no sparse option); clean src/
+# before a rebuild.
+_giturl=https://github.com/HighW4y2H3ll/OCTEON-im8724-SDK.git
+_commit=45fe77bbbc785a3cd7b8889604f02d68ab4a25b3
+_gitname=OCTEON-im8724-SDK
+
+pkgver() {
+	cd "$srcdir/$_gitname"
+	printf '5.1.0.%s' "$(git log -1 --format='%cd.%h' --date=format:%Y%m%d)"
+}
+
+prepare() {
+	git clone --filter=blob:none --no-checkout "$_giturl" "$_gitname"
+	git -C "$_gitname" sparse-checkout set host target/bin target/include executive \
+		bootloader/u-boot/arch/mips/include/asm/arch-octeon licenses
+	git -C "$_gitname" checkout -q "$_commit"
+}
+
+# The SDK ships these built. Only oct-remote-console is recompiled: the committed
+# binary needs libncurses.so.5. Rebuilding the rest needs a mips64 Octeon
+# assembler, for the debug-handler blobs remote-lib embeds them into
+# libocteon-remote.a.
+build() {
+	cd "$_gitname"
+	# shellcheck disable=SC2086
+	gcc $CFLAGS -no-pie -D_GNU_SOURCE -DUSE_RUNTIME_MODEL_CHECKS=1 \
+		-DCVMX_BUILD_FOR_LINUX_HOST=1 \
+		-I host/remote-lib -I target/include \
+		-I bootloader/u-boot/arch/mips/include/asm/arch-octeon \
+		-o host/remote-utils/oct-remote-console \
+		host/remote-utils/oct-remote-console.c \
+		host/remote-lib/libocteon-remote.a $LDFLAGS -lncurses
+}
+
+package() {
+	cd "$_gitname"
+	install -Dm644 licenses/cavium-license-type5.txt \
+		-t "$pkgdir/usr/share/licenses/$pkgname"
+	# The card's bootloader images, byte-for-byte: oct-remote-boot-cn70xx loads them
+	# over PCIe, the host kernel never requests them. They ride along with the
+	# driver's own lio_23xx_*.bin, which live in liquidio/ one level up.
+	install -Dm644 target/bin/u-boot-octeon_*.bin \
+		-t "$pkgdir/usr/lib/firmware/liquidio/u-boot"
+	# host/bin holds symlinks to the built tools; some of them dangle, the SDK
+	# snapshot does not ship every tool it links to.
+	for bin in host/bin/oct-remote-*; do
+		[ "${bin##*/}" = oct-remote-console ] && continue
+		[ -f "$bin" ] || continue
+		install -Dm755 "$bin" "$pkgdir/usr/bin/${bin##*/}"
+	done
+	install -Dm755 host/remote-utils/oct-remote-console "$pkgdir/usr/bin/oct-remote-console"
+}

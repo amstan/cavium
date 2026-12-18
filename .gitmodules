@@ -2,3 +2,7 @@
 	path = linux-3.10
 	url = https://github.com/amstan/linux.git
 	branch = cavium/3.10
+[submodule "linux-mainline"]
+	path = linux-mainline
+	url = https://github.com/amstan/linux.git
+	branch = cavium/mainline

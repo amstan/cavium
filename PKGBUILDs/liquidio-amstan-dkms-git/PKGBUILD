@@ -1,0 +1,47 @@
+# Maintainer: Alexandru M Stan <alex@hypertriangle.com>
+pkgname=liquidio-amstan-dkms-git
+pkgver=20261208.5d2ccbe
+pkgrel=1
+pkgdesc="amstan's liquidio host patches: release an attached card without a host reboot"
+arch=('any')
+url="https://github.com/amstan/cavium/"
+license=('GPL-2.0-only')
+depends=('dkms')
+makedepends=('git')
+source=('dkms.conf')
+sha256sums=('c81fcc63da43146cd55a591be1b74be74fd1134ff4f7ce476d1be721ba33e8d5')
+
+_pkgname=liquidio-amstan
+_srcpath=drivers/net/ethernet/cavium/liquidio
+
+# 40 files of a 1 GB tree: lazy sparse clone (makepkg's git source protocol has no
+# sparse option); clean src/ before a rebuild.
+_giturl=https://github.com/amstan/linux.git
+_gitbranch=cavium/mainline
+_gitname=linux-amstan
+
+pkgver() {
+	cd "$srcdir/$_gitname"
+	git log -1 --format='%cd.%h' --date=format:%Y%m%d
+}
+
+prepare() {
+	git clone --depth 1 --filter=blob:none --no-checkout --single-branch \
+		-b "$_gitbranch" "$_giturl" "$_gitname"
+	git -C "$_gitname" sparse-checkout set "$_srcpath"
+	git -C "$_gitname" checkout "$_gitbranch"
+}
+
+# dkms builds this per kernel through its own pacman hook, so the package only
+# carries the source into /usr/src.
+package() {
+	local src="$_gitname/$_srcpath" destdir="$pkgdir/usr/src/$_pkgname-$pkgver"
+
+	install -d "$destdir"
+	cp -a "$src/." "$destdir"
+	install -m644 dkms.conf "$destdir"
+	sed -e "s/@_PKGNAME@/$_pkgname/" -e "s/@PKGVER@/$pkgver/" -i "$destdir/dkms.conf"
+
+	find "$destdir" ! -name '*.c' ! -name '*.h' ! -name Makefile ! -name dkms.conf \
+		! -type d -delete
+}

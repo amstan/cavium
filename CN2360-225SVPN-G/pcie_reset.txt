@@ -1,0 +1,21 @@
+BR=$(basename $(dirname $(readlink -f /sys/bus/pci/devices/0000:65:00.0)))
+echo $BR
+## 0000:64:00.0
+sudo setpci -s $BR 0x3e.b
+
+Then the pulse:
+
+BC=$(sudo setpci -s $BR 0x3e.b)
+sudo setpci -s $BR BRIDGE_CONTROL.b=$(printf '%02x' $(( 0x$BC | 0x40 )))
+sleep 0.5
+sudo setpci -s $BR BRIDGE_CONTROL.b=$BC
+
+sleep 2
+sudo setpci -s 0000:65:00.0 0x00.w
+
+And re-allocation afterwards, both functions (BARs are zero after SBR):
+
+echo 1 | sudo tee /sys/bus/pci/devices/0000:65:00.0/remove
+echo 1 | sudo tee /sys/bus/pci/devices/0000:65:00.1/remove
+echo 1 | sudo tee /sys/bus/pci/rescan
+lspci -s 65:00 -vv | grep -a -e 'Region 0' -e 'Device ID'
