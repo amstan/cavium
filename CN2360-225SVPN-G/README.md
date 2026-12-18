@@ -203,21 +203,53 @@ sleep 2
 ip addr
 ```
 
-## SFP+ caused booting errors
+## Particular SFP+ module cause booting errors
 
-The card sometimes refuses to work when particular sfp modules are plugged in into port 0 (upper).
+The card sometimes refuses to work when particular SFP+ modules are
+plugged into cage 0 (upper).
 
-SFP modules affected:
-* XZS-SFP10G-RTL-T 10GBase-T RJ45 30m
-* One of or both: Cisco-Oplink Cisco-Finisair
-* Cisco-lumentum is fine!
+Cage 0 shares the same i2c bus (TWSI bus 0) with some builtin hardware on the
+board (AVSP-5410 retimer, TLV (aka: place where the card gets its identity)).
+Depending on the SFP module's behavior, and how the card boots (host bioses
+like resetting the card a couple of times), the module might get confused and
+wedge the i2c bus. This causes lots of problems.
 
-Symptoms:
-* `ERROR: board type detection failed, and no board type specified with --board option` during uboot loading with oct-remote-boot-cn70xx, i2c bus 0 seems broken?
+### Bad SFP Modules
+
+* SFP-10G-SR-S CISCO-OPLINK, as far as I know, all 3 that I own are bad, but here's one of the bad serial numbers: TPP4XGDS0CCISE3G / OPM254111MP
+* XZS-SFP10G-RTL-T 10GBase-T RJ45 30m (maybe... but can't reproduce anymore?)
+
+### Good SFP Modules in cage 0:
+
+* SFP-10G-SR-S CISCO-LUMENTUM
+* SFP-10G-SR-S CISCO-FINISAR
+* SFP-10G-SR-S CISCO-JSDU
+
+### Symptoms
+
+* Errors during uboot:
+   * `ERROR: board type detection failed, and no board type specified with --board option` during uboot loading with oct-remote-boot-cn70xx
+   * `octeon_i2c_wait: Timed out on bus 0`
+   * `ERROR: (avago_sbus:109): SBus function failed.`
 * RX power present on remote side, but no link because card flipped back to `25000baseCR/Full` (despite uboot settings), see ethtool
 * sometimes the liquidio host driver doesn't load
 
-Perhaps this is a power issue?
+### Workaround
+
+* Boot with cage 0 not populated with these problematic modules, in theory just
+moving them to cage 1 and/or leaving cage 0 blank should be enough.
+* Problematic modules can be plugged in later after the card has booted
+(but not advised, in case you want to reboot the host)
+
+### Fix?
+
+In theory something like [cros_ec/i2c_unwedge()](https://chromium.googlesource.com/chromiumos/platform/ec/+/a765485d7713b5c7a9b9822fd65f92922e13c74d/common/i2c.c#231)
+could handle such a case. A few error paths could also be massaged, but without the root i2c wedge fix this gets at most to a booted card, but still dark modules (since it'll skip the 
+In practice i ran out of patience waiting for my
+agent to debug this while having limited flashing access (failure in fix
+implementation would essentially mean it can't easily flash again without
+helping hands), having to maintain a custom u-boot, reflashing the
+otherwise working stock u-boot and the ease of just swapping modules.
 
 # [Chip Identifications](chip-search.md)
 
